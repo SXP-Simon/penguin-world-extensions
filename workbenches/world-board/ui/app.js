@@ -628,6 +628,10 @@ function renderWorldScopeView(scopeKey) {
           size: 28,
           isBot: isOut,
         });
+        const isExplicitBot = isOut || /\[bot\]$/i.test(sender);
+        const roleBadge = isExplicitBot
+          ? `<span class="wb-badge" data-tone="neutral">Bot</span>`
+          : "";
         return `<article class="row-item ${hl}" data-msg-seq="${esc(m.id)}">
           <div class="msg-row">
             ${avatarHtml}
@@ -637,7 +641,7 @@ function renderWorldScopeView(scopeKey) {
                   <span class="row-author">${esc(sender)}</span>
                   <span class="row-seq">#${esc(m.id)}</span>
                   <span class="wb-muted">${esc(fmtTime(m.createdAtMs))}</span>
-                  ${isOut ? `<span class="wb-badge" data-tone="neutral">AI</span>` : ""}
+                  ${roleBadge}
                   ${attCount > 0 ? `<span class="wb-badge" data-tone="neutral">${attCount} 个附件</span>` : ""}
                 </div>
                 <button type="button" class="link-btn hover-action" data-promote-msg="${esc(m.id)}">带去和 AI 聊 ${ICO.arrow}</button>
