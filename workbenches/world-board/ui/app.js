@@ -681,7 +681,7 @@ function renderChannelView(channelId) {
                 </div>
                 <button type="button" class="link-btn hover-action" data-pin-thread="${esc(t.id)}">${t.pinned ? "已收藏" : "收藏"}</button>
               </div>
-              ${t.title.trim() && t.title.trim() !== t.body.trim() ? `<h3 class="row-title">${esc(t.title)}</h3>` : ""}
+              ${t.title.trim() && !t.body.trim().startsWith(t.title.trim()) ? `<h3 class="row-title">${esc(t.title)}</h3>` : ""}
               <div class="md-view">${renderMarkdown(t.body)}</div>
               <div class="row-actions">
                 <button type="button" class="subtle-btn" data-open-thread="${esc(t.id)}">${ICO.thread}<span>讨论线程 (${t.replies.length})</span></button>
@@ -998,7 +998,7 @@ function renderDetailPane() {
       return;
     }
 
-    const showThTitle = th.title.trim() && th.title.trim() !== th.body.trim();
+    const showThTitle = Boolean(th.title.trim() && !th.body.trim().startsWith(th.title.trim()));
     const blocks = [
       `<article class="row-item" style="padding-top:0">
         <div class="msg-row">
@@ -1302,6 +1302,7 @@ function bindEvents() {
   });
   $("btn-close-detail").addEventListener("click", () => {
     store.detail.open = false;
+    store.detail.wide = false;
     renderDetailPane();
   });
 
