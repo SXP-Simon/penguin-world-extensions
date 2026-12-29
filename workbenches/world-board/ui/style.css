@@ -811,10 +811,46 @@ body {
   background: transparent;
 }
 
-.danger-btn {
+.inline-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-approve {
+  color: var(--wb-tone-success-fg);
+  background: var(--wb-tone-success-bg);
+  border-color: var(--wb-tone-success-line);
+  font-weight: 500;
+}
+
+.btn-approve:hover:not(:disabled) {
+  background: var(--wb-tone-success-fg);
+  border-color: var(--wb-tone-success-fg);
+  color: #ffffff;
+}
+
+.btn-reject {
+  color: var(--wb-fg);
+  background: var(--wb-bg);
+  border-color: var(--wb-border);
+}
+
+.btn-reject:hover:not(:disabled) {
   color: var(--wb-tone-danger-fg);
-  border-color: var(--wb-tone-danger-line);
   background: var(--wb-tone-danger-bg);
+  border-color: var(--wb-tone-danger-line);
+}
+
+.choice-btn {
+  color: var(--wb-fg);
+  background: var(--wb-bg);
+  border-color: var(--wb-border);
+}
+
+.choice-btn:hover:not(:disabled) {
+  background: var(--wb-hover);
+  border-color: var(--wb-muted);
 }
 
 .empty-state {

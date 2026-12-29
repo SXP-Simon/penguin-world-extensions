@@ -691,8 +691,8 @@ function renderTasksView() {
       <h3 class="row-title">${esc(apr.title || apr.summary)}</h3>
       <div class="row-body">${esc(apr.summary || "")}${apr.impact ? `\n\n影响说明：${esc(apr.impact)}` : ""}</div>
       <div class="row-actions">
-        <button type="button" class="wb-primary" data-resolve-apr="${esc(apr.id)}" data-decision="approved">批准</button>
-        <button type="button" class="danger-btn" data-resolve-apr="${esc(apr.id)}" data-decision="rejected">拒绝</button>
+        <button type="button" class="btn-approve" data-resolve-apr="${esc(apr.id)}" data-decision="approved">批准</button>
+        <button type="button" class="btn-reject" data-resolve-apr="${esc(apr.id)}" data-decision="rejected">拒绝</button>
       </div>
     </article>`);
   }
@@ -704,7 +704,7 @@ function renderTasksView() {
       <div class="row-head">
         <div class="row-meta">
           <span class="wb-badge" data-tone="attention">跨群提问</span>
-          <span class="wb-muted">${sc ? `${platformIconSvg(sc.platform, 12)} ${esc(scopeDisplayName(sc))}` : "外部会话"} · ${esc(fmtTime(q.createdAt))}</span>
+          <span class="wb-muted inline-meta">${sc ? `${platformIconSvg(sc.platform, 13)}<span>${esc(scopeDisplayName(sc))}</span>` : "<span>外部会话</span>"}<span>· ${esc(fmtTime(q.createdAt))}</span></span>
         </div>
       </div>
       <h3 class="row-title">${esc(q.question)}</h3>
@@ -712,7 +712,7 @@ function renderTasksView() {
         ${opts
           .map(
             (o) =>
-              `<button type="button" class="wb-primary" data-answer-q="${esc(q.id)}" data-opt="${esc(o.id || o.label)}">${esc(o.label)}</button>`,
+              `<button type="button" class="choice-btn" data-answer-q="${esc(q.id)}" data-opt="${esc(o.id || o.label)}">${esc(o.label)}</button>`,
           )
           .join("")}
       </div>
@@ -737,7 +737,7 @@ function renderTasksView() {
               ${(t.options || [])
                 .map(
                   (opt) =>
-                    `<button type="button" class="wb-primary" data-answer-task="${esc(t.id)}" data-val="${esc(opt)}">${esc(opt)}</button>`,
+                    `<button type="button" class="choice-btn" data-answer-task="${esc(t.id)}" data-val="${esc(opt)}">${esc(opt)}</button>`,
                 )
                 .join("")}
               <form class="inline-answer-form" data-inline-task-form="${esc(t.id)}">
