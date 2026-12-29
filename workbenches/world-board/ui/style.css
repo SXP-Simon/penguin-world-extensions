@@ -165,12 +165,141 @@ body {
   min-width: 0;
 }
 
-.pf-dot {
+.pf-svg {
+  display: block;
   flex: none;
-  font-size: 0.68rem;
+}
+
+/* ---- Reusable Platform & Speaker Avatars ---- */
+.av-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  vertical-align: middle;
+}
+
+.av-circle .av-fallback,
+.av-circle .av-img {
+  border-radius: 50%;
+}
+
+.av-square .av-fallback,
+.av-square .av-img {
+  border-radius: 6px;
+}
+
+.av-fallback {
+  width: 100%;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
   font-weight: 600;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface);
+  color: var(--wb-fg);
+}
+
+.av-fallback.av-mono {
+  border-color: transparent;
+}
+
+.av-fallback.av-bot {
+  background: var(--wb-surface);
+  color: var(--wb-fg);
+}
+
+.av-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--wb-bg);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.av-img.loaded {
+  opacity: 1;
+}
+
+.av-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wb-bg);
+  border-radius: 50%;
+  padding: 1px;
+  box-shadow: 0 0 0 1px var(--wb-border);
+}
+
+.scope-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.unread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wb-tone-info-fg);
+}
+
+.mode-tag {
+  font-size: 0.68rem;
   color: var(--wb-muted);
-  min-width: 24px;
+}
+
+/* ---- Message Stream Layout with Avatars ---- */
+.msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.msg-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.hover-action {
+  opacity: 0.68;
+  transition: opacity 140ms ease;
+}
+
+.row-item:hover .hover-action,
+.row-item:focus-within .hover-action {
+  opacity: 1;
+}
+
+.inline-answer-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.inline-answer-form input {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.81rem;
+  padding: 5px 9px;
+}
+
+.send-ext-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ---- Main Column ---- */

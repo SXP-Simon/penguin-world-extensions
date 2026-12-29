@@ -1,16 +1,32 @@
 import { esc, fmtTime, platformShort, renderMarkdown } from "./render.js";
+import {
+  ICO,
+  extractScopeChatId,
+  failedAvatarUrls,
+  platformIconSvg,
+  renderAvatar,
+} from "./icons.js";
 
 const $ = (id) => document.getElementById(id);
+const READ_CURSOR_KEY = "world_board_read_cursors_v1";
 
-const ICO = {
-  hash: '<svg class="nav-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>',
-  thread: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
-  doc: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
-  spark: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
-  pin: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
-  arrow: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>',
-  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
-};
+function loadReadCursors() {
+  try {
+    const raw = window.localStorage.getItem(READ_CURSOR_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveReadCursors(map) {
+  try {
+    window.localStorage.setItem(READ_CURSOR_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota issues
+  }
+}
 
 const store = {
   board: { channels: [], threads: [], summaries: [], tasks: [] },
@@ -21,6 +37,7 @@ const store = {
     questions: [],
     messagesByScope: new Map(),
   },
+  readCursors: loadReadCursors(),
   platformFilter: "all",
   scopeSearch: "",
   showAllScopes: false,
@@ -97,6 +114,53 @@ function scopeDisplayName(scope) {
   return scope.topicLabel ? `${base} / ${scope.topicLabel}` : base;
 }
 
+function scopeHistoryCount(scope) {
+  return Number(scope?.capabilities?.localHistoryCount || 0);
+}
+
+function scopeLatestSeq(scope) {
+  const cached = store.world.messagesByScope.get(scope.scopeKey);
+  if (cached && typeof cached.latestSeq === "number" && cached.latestSeq > 0) {
+    return cached.latestSeq;
+  }
+  return scopeHistoryCount(scope);
+}
+
+function isScopeUnread(scope) {
+  const count = scopeLatestSeq(scope);
+  if (count <= 0) return false;
+  const seen = Number(store.readCursors[scope.scopeKey] || 0);
+  return seen > 0 ? count > seen : count > 0;
+}
+
+function markScopeRead(scopeKey, seq) {
+  const prev = Number(store.readCursors[scopeKey] || 0);
+  const next = Math.max(prev, Number(seq || 0));
+  if (next > prev) {
+    store.readCursors[scopeKey] = next;
+    saveReadCursors(store.readCursors);
+  }
+}
+
+function markAllScopesRead() {
+  let changed = false;
+  for (const s of store.world.scopes) {
+    const seq = scopeLatestSeq(s);
+    if (seq > Number(store.readCursors[s.scopeKey] || 0)) {
+      store.readCursors[s.scopeKey] = seq;
+      changed = true;
+    }
+  }
+  if (changed) saveReadCursors(store.readCursors);
+}
+
+function scopeModeLabel(scope) {
+  if (!scope?.capabilities) return "";
+  if (scope.capabilities.observeAll) return "全量";
+  if (scope.capabilities.mentionOnly) return "仅 @";
+  return "";
+}
+
 function pendingTasksCount() {
   return (
     store.board.tasks.filter((t) => t.status === "pending").length +
@@ -119,8 +183,11 @@ async function loadWorldOverview() {
     store.world.bots = Array.isArray(ov.bots) ? ov.bots : [];
     const rawScopes = Array.isArray(ov.scopes) ? ov.scopes : [];
     store.world.scopes = [...rawScopes].sort((a, b) => {
-      const ca = Number(a.capabilities?.localHistoryCount || 0);
-      const cb = Number(b.capabilities?.localHistoryCount || 0);
+      const ua = isScopeUnread(a) ? 1 : 0;
+      const ub = isScopeUnread(b) ? 1 : 0;
+      if (ub !== ua) return ub - ua;
+      const ca = scopeHistoryCount(a);
+      const cb = scopeHistoryCount(b);
       if (cb !== ca) return cb - ca;
       const ba = Array.isArray(a.boundSessionIds) ? a.boundSessionIds.length : 0;
       const bb = Array.isArray(b.boundSessionIds) ? b.boundSessionIds.length : 0;
@@ -146,6 +213,9 @@ async function loadWorldOverview() {
 async function loadScopeMessages(scopeKey) {
   const res = await worldApi(`/messages?scopeKey=${encodeURIComponent(scopeKey)}&limit=40`);
   store.world.messagesByScope.set(scopeKey, res);
+  const scope = store.world.scopes.find((s) => s.scopeKey === scopeKey);
+  const latest = Number(res.latestSeq || scopeHistoryCount(scope) || 0);
+  if (latest > 0) markScopeRead(scopeKey, latest);
   return res;
 }
 
@@ -203,13 +273,27 @@ function renderSidebar() {
     const rows = shown.map((s) => {
       const active = store.activeView.kind === "world_scope" && store.activeView.id === s.scopeKey;
       const label = scopeDisplayName(s);
-      const histCount = Number(s.capabilities?.localHistoryCount || 0);
+      const histCount = scopeHistoryCount(s);
+      const unread = !active && isScopeUnread(s);
+      const avatarHtml = renderAvatar({
+        platform: s.platform,
+        botId: s.botId,
+        kind: "chat",
+        targetId: extractScopeChatId(s.scopeKey),
+        scopeKey: s.scopeKey,
+        label,
+        size: 20,
+        showBadge: true,
+      });
       return `<button type="button" class="nav-item ${active ? "active" : ""}" data-open-scope="${esc(s.scopeKey)}" title="${esc(label)}">
         <span class="nav-item-left">
-          <span class="pf-dot">${esc(platformShort(s.platform))}</span>
+          ${avatarHtml}
           <span>${esc(label)}</span>
         </span>
-        ${histCount > 0 ? `<span class="wb-muted" style="font-size:0.72rem">${histCount}</span>` : ""}
+        <span class="scope-tail">
+          ${unread ? '<span class="unread-dot" title="有未读消息"></span>' : ""}
+          ${histCount > 0 ? `<span class="wb-muted" style="font-size:0.72rem">${histCount}</span>` : ""}
+        </span>
       </button>`;
     });
     if (filtered.length > visibleLimit) {
@@ -245,14 +329,18 @@ function renderSummaryStrip(targetId) {
 }
 
 function renderHomeView() {
+  const unreadScopesCount = store.world.scopes.filter((s) => isScopeUnread(s)).length;
   $("view-title").textContent = "开始与概览";
   $("view-sub").textContent = "把外部多平台群聊和 AI 深度协作收进同一个安静工作台";
-  $("view-actions").innerHTML = `<button type="button" id="btn-open-guide">查看使用说明</button>`;
+  $("view-actions").innerHTML = `
+    ${unreadScopesCount > 0 ? `<button type="button" id="btn-mark-all-read">全部标为已读 (${unreadScopesCount})</button>` : ""}
+    <button type="button" id="btn-open-guide">查看使用说明</button>
+  `;
   $("summary-strip").hidden = true;
   $("composer-slot").hidden = true;
 
   const firstScope =
-    store.world.scopes.find((s) => Number(s.capabilities?.localHistoryCount || 0) > 0) ||
+    store.world.scopes.find((s) => scopeHistoryCount(s) > 0) ||
     store.world.scopes[0];
   const tasksCount = pendingTasksCount();
   const generalCh = store.board.channels[0];
@@ -266,8 +354,17 @@ function renderHomeView() {
             const cleanName = (b.label || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
             const pfLabel = b.platformLabel || platformShort(b.platform);
             const showSub = cleanName && cleanName.toLowerCase() !== pfLabel.toLowerCase();
+            const av = renderAvatar({
+              platform: b.platform,
+              botId: b.botId,
+              kind: "bot",
+              label: cleanName || pfLabel,
+              size: 20,
+              isBot: true,
+              showBadge: true,
+            });
             return `<span class="bot-pill">
-              <span class="bot-dot"></span>
+              ${av}
               <strong>${esc(pfLabel)}</strong>
               ${showSub ? `<span class="wb-muted">${esc(cleanName)}</span>` : ""}
             </span>`;
@@ -318,7 +415,7 @@ function renderHomeView() {
       <div class="action-card">
         <div>
           <div class="action-card-head">${ICO.check}<span>3. 集中处理待拍板事项</span></div>
-          <p>各平台的审批请求、跨群提问和本地决策任务都会自动汇集在这里，点一下即可完成批复并回流原对话。</p>
+          <p>各平台的审批请求、跨群提问和本地决策任务都会自动汇集在这里，行内直接填写或点选即可完成批复。</p>
         </div>
         <div class="action-card-foot">
           <button type="button" id="btn-go-tasks">打开收件箱${tasksCount > 0 ? ` (${tasksCount})` : ""}</button>
@@ -337,17 +434,28 @@ function renderHomeView() {
           : recentThreads
               .map((t) => {
                 const ch = store.board.channels.find((c) => c.id === t.channelId);
+                const av = renderAvatar({
+                  label: t.author,
+                  size: 26,
+                  isBot: t.role === "agent",
+                  platform: t.sourceRef?.platform,
+                });
                 return `<article class="row-item">
-                  <div class="row-head">
-                    <div class="row-meta">
-                      <span class="wb-badge" data-tone="neutral"># ${esc(ch?.name || "general")}</span>
-                      <span class="row-author">${esc(t.author)}</span>
-                      <span class="wb-muted">${esc(fmtTime(t.updatedAt))}</span>
+                  <div class="msg-row">
+                    ${av}
+                    <div class="msg-main">
+                      <div class="row-head">
+                        <div class="row-meta">
+                          <span class="wb-badge" data-tone="neutral"># ${esc(ch?.name || "general")}</span>
+                          <span class="row-author">${esc(t.author)}</span>
+                          <span class="wb-muted">${esc(fmtTime(t.updatedAt))}</span>
+                        </div>
+                        <button type="button" class="subtle-btn hover-action" data-open-thread="${esc(t.id)}">${ICO.thread}<span>打开 (${t.replies.length})</span></button>
+                      </div>
+                      <div class="row-title">${esc(t.title)}</div>
+                      <div class="wb-muted" style="font-size:0.84rem">${esc(t.body.slice(0, 140))}${t.body.length > 140 ? "…" : ""}</div>
                     </div>
-                    <button type="button" class="subtle-btn" data-open-thread="${esc(t.id)}">${ICO.thread}<span>打开 (${t.replies.length})</span></button>
                   </div>
-                  <div class="row-title">${esc(t.title)}</div>
-                  <div class="wb-muted" style="font-size:0.84rem">${esc(t.body.slice(0, 140))}${t.body.length > 140 ? "…" : ""}</div>
                 </article>`;
               })
               .join("")
@@ -380,7 +488,7 @@ function renderChannelView(channelId) {
       .map((t) => {
         const hl = store.highlightSeq === String(t.seq) ? "highlight" : "";
         const sourceBadge = t.sourceRef
-          ? `<span class="wb-badge" data-tone="info">来自 ${esc(platformShort(t.sourceRef.platform))} · ${esc(t.sourceRef.chatLabel)}</span>`
+          ? `<span class="wb-badge" data-tone="info">${platformIconSvg(t.sourceRef.platform, 12)} 来自 ${esc(t.sourceRef.chatLabel)}</span>`
           : "";
         const statusBadge =
           t.runStatus === "running"
@@ -388,26 +496,37 @@ function renderChannelView(channelId) {
             : t.runStatus === "failed"
               ? `<span class="wb-badge" data-tone="danger">执行失败</span>`
               : "";
+        const av = renderAvatar({
+          label: t.author,
+          size: 28,
+          isBot: t.role === "agent",
+          platform: t.sourceRef?.platform,
+        });
         return `<article class="row-item ${hl}" data-msg-seq="${esc(t.seq)}">
-          <div class="row-head">
-            <div class="row-meta">
-              <span class="row-author">${esc(t.author)}</span>
-              <span class="row-seq">#${t.seq}</span>
-              <span class="wb-muted">${esc(fmtTime(t.createdAt))}</span>
-              ${sourceBadge}
-              ${statusBadge}
+          <div class="msg-row">
+            ${av}
+            <div class="msg-main">
+              <div class="row-head">
+                <div class="row-meta">
+                  <span class="row-author">${esc(t.author)}</span>
+                  <span class="row-seq">#${t.seq}</span>
+                  <span class="wb-muted">${esc(fmtTime(t.createdAt))}</span>
+                  ${sourceBadge}
+                  ${statusBadge}
+                </div>
+                <button type="button" class="link-btn hover-action" data-pin-thread="${esc(t.id)}">${t.pinned ? "已收藏" : "收藏"}</button>
+              </div>
+              <h3 class="row-title">${esc(t.title)}</h3>
+              <div class="md-view">${renderMarkdown(t.body)}</div>
+              <div class="row-actions">
+                <button type="button" class="subtle-btn" data-open-thread="${esc(t.id)}">${ICO.thread}<span>讨论线程 (${t.replies.length})</span></button>
+                ${
+                  t.artifact
+                    ? `<button type="button" class="subtle-btn" data-preview-thread="${esc(t.id)}">${ICO.doc}<span>预览 ${esc(t.artifact.title)}</span></button>`
+                    : ""
+                }
+              </div>
             </div>
-            <button type="button" class="link-btn" data-pin-thread="${esc(t.id)}">${t.pinned ? "已收藏" : "收藏"}</button>
-          </div>
-          <h3 class="row-title">${esc(t.title)}</h3>
-          <div class="md-view">${renderMarkdown(t.body)}</div>
-          <div class="row-actions">
-            <button type="button" class="subtle-btn" data-open-thread="${esc(t.id)}">${ICO.thread}<span>讨论线程 (${t.replies.length})</span></button>
-            ${
-              t.artifact
-                ? `<button type="button" class="subtle-btn" data-preview-thread="${esc(t.id)}">${ICO.doc}<span>预览 ${esc(t.artifact.title)}</span></button>`
-                : ""
-            }
           </div>
         </article>`;
       })
@@ -418,7 +537,7 @@ function renderChannelView(channelId) {
   slot.hidden = false;
   slot.innerHTML = `
     <form id="form-new-thread" class="composer-box">
-      <textarea name="body" rows="2" placeholder="在 #${esc(ch.name)} 发一条新讨论或向 AI 提问…" required></textarea>
+      <textarea name="body" rows="2" placeholder="在 #${esc(ch.name)} 发一条新讨论或向 AI 提问…（Ctrl+Enter 发送）" required></textarea>
       ${
         store.showArtifactForm
           ? `<div class="artifact-box">
@@ -453,11 +572,22 @@ function renderWorldScopeView(scopeKey) {
   const scope = store.world.scopes.find((s) => s.scopeKey === scopeKey);
   const label = scopeDisplayName(scope) || scopeKey;
   const pf = scope?.platform || scopeKey.split("/")[0] || "im";
+  const botId = scope?.botId || scopeKey.split("/")[1] || "";
   const msgResp = store.world.messagesByScope.get(scopeKey);
   const messages = Array.isArray(msgResp?.messages) ? msgResp.messages : [];
+  const modeTxt = scopeModeLabel(scope);
 
-  $("view-title").textContent = label;
-  $("view-sub").textContent = `${platformShort(pf)} · 实时同步视图（默认只读，不打扰原群）`;
+  $("view-title").innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px">${renderAvatar({
+    platform: pf,
+    botId,
+    kind: "chat",
+    targetId: extractScopeChatId(scopeKey),
+    scopeKey,
+    label,
+    size: 24,
+    showBadge: true,
+  })}<span>${esc(label)}</span></span>`;
+  $("view-sub").textContent = `${platformShort(pf)}${modeTxt ? ` · ${modeTxt}` : ""} · 默认安全只读，下方输入默认仅在本地问 AI`;
   $("view-actions").innerHTML = `
     <button type="button" class="wb-primary" id="btn-scope-summary" ${messages.length === 0 ? "disabled" : ""}>生成私密摘要</button>
     <button type="button" id="btn-reload-scope">刷新消息</button>
@@ -466,7 +596,7 @@ function renderWorldScopeView(scopeKey) {
 
   const stream = $("stream-body");
   const guideStrip = `<div class="notice-strip">
-    <span>点击顶部「生成私密摘要」只会在右侧栏给你自己看；如果想深入分析某条消息，点消息右上角「带去和 AI 聊」。</span>
+    <span>此视图默认只读，不会打扰原群；点击顶部「生成私密摘要」只在右侧栏展示，点击某条消息「带去和 AI 聊」可拉回本地线程深挖。</span>
   </div>`;
 
   if (!msgResp) {
@@ -480,18 +610,33 @@ function renderWorldScopeView(scopeKey) {
         const isOut = m.direction === "outbound";
         const sender = m.senderLabel || m.senderId || (isOut ? "机器人" : "群成员");
         const attCount = Array.isArray(m.attachments) ? m.attachments.length : 0;
+        const avatarHtml = renderAvatar({
+          platform: pf,
+          botId,
+          kind: isOut ? "bot" : "user",
+          targetId: isOut ? botId : m.senderId,
+          scopeKey,
+          label: sender,
+          size: 28,
+          isBot: isOut,
+        });
         return `<article class="row-item ${hl}" data-msg-seq="${esc(m.id)}">
-          <div class="row-head">
-            <div class="row-meta">
-              <span class="row-author">${esc(sender)}</span>
-              <span class="row-seq">#${esc(m.id)}</span>
-              <span class="wb-muted">${esc(fmtTime(m.createdAtMs))}</span>
-              ${isOut ? `<span class="wb-badge" data-tone="neutral">机器人</span>` : ""}
-              ${attCount > 0 ? `<span class="wb-badge" data-tone="neutral">${attCount} 个附件</span>` : ""}
+          <div class="msg-row">
+            ${avatarHtml}
+            <div class="msg-main">
+              <div class="row-head">
+                <div class="row-meta">
+                  <span class="row-author">${esc(sender)}</span>
+                  <span class="row-seq">#${esc(m.id)}</span>
+                  <span class="wb-muted">${esc(fmtTime(m.createdAtMs))}</span>
+                  ${isOut ? `<span class="wb-badge" data-tone="neutral">AI</span>` : ""}
+                  ${attCount > 0 ? `<span class="wb-badge" data-tone="neutral">${attCount} 个附件</span>` : ""}
+                </div>
+                <button type="button" class="link-btn hover-action" data-promote-msg="${esc(m.id)}">带去和 AI 聊 ${ICO.arrow}</button>
+              </div>
+              <div class="row-body">${esc(m.body || "(附件消息)")}</div>
             </div>
-            <button type="button" class="link-btn" data-promote-msg="${esc(m.id)}">带去和 AI 聊 ${ICO.arrow}</button>
           </div>
-          <div class="row-body">${esc(m.body || "(附件消息)")}</div>
         </article>`;
       })
       .join("")}</div>`;
@@ -501,12 +646,12 @@ function renderWorldScopeView(scopeKey) {
   slot.hidden = false;
   slot.innerHTML = `
     <form id="form-world-send" class="composer-box">
-      <textarea name="text" rows="2" placeholder="输入内容：可留在本地和 AI 探讨，或显式发送到「${esc(label)}」…"></textarea>
+      <textarea name="text" rows="2" placeholder="围绕「${esc(label)}」写下问题，默认只在本地问 AI（Ctrl+Enter 本地发送，不会进群）…"></textarea>
       <div class="composer-bar">
-        <span class="wb-muted" style="font-size:0.78rem">发往外部群前会弹窗二次确认</span>
-        <div style="display:flex;gap:8px">
-          <button type="button" id="btn-discuss-locally">仅在本地问 AI</button>
-          <button type="submit" class="wb-primary">发送到 ${esc(platformShort(pf))}</button>
+        <span class="wb-muted" style="font-size:0.78rem">默认本地私密讨论；如需发进原群请点右侧平台发送按钮</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button type="button" class="wb-primary" id="btn-discuss-locally">仅本地问 AI</button>
+          <button type="submit" class="send-ext-btn">${platformIconSvg(pf, 14)}<span>发送到 ${esc(platformShort(pf))}</span></button>
         </div>
       </div>
     </form>
@@ -515,7 +660,7 @@ function renderWorldScopeView(scopeKey) {
 
 function renderTasksView() {
   $("view-title").textContent = "待处理任务";
-  $("view-sub").textContent = "集中批复各平台审批、跨群提问与本地看板任务";
+  $("view-sub").textContent = "集中批复各平台审批、跨群提问与本地看板任务（支持行内直接回复）";
   $("view-actions").innerHTML = `<button type="button" class="wb-primary" id="btn-add-task">新建任务</button>`;
   $("summary-strip").hidden = true;
   $("composer-slot").hidden = true;
@@ -546,7 +691,7 @@ function renderTasksView() {
       <div class="row-head">
         <div class="row-meta">
           <span class="wb-badge" data-tone="attention">跨群提问</span>
-          <span class="wb-muted">${esc(sc ? scopeDisplayName(sc) : "外部会话")} · ${esc(fmtTime(q.createdAt))}</span>
+          <span class="wb-muted">${sc ? `${platformIconSvg(sc.platform, 12)} ${esc(scopeDisplayName(sc))}` : "外部会话"} · ${esc(fmtTime(q.createdAt))}</span>
         </div>
       </div>
       <h3 class="row-title">${esc(q.question)}</h3>
@@ -582,7 +727,10 @@ function renderTasksView() {
                     `<button type="button" class="wb-primary" data-answer-task="${esc(t.id)}" data-val="${esc(opt)}">${esc(opt)}</button>`,
                 )
                 .join("")}
-              <button type="button" data-answer-task-custom="${esc(t.id)}">填写自定义答复</button>
+              <form class="inline-answer-form" data-inline-task-form="${esc(t.id)}">
+                <input name="answer" placeholder="直接输入答复并回车提交…" required />
+                <button type="submit">回复</button>
+              </form>
             </div>`
       }
     </article>`);
@@ -608,20 +756,31 @@ function renderSavedView() {
       : `<div class="row-list">${pinned
           .map((t) => {
             const ch = store.board.channels.find((c) => c.id === t.channelId);
+            const av = renderAvatar({
+              label: t.author,
+              size: 26,
+              isBot: t.role === "agent",
+              platform: t.sourceRef?.platform,
+            });
             return `<article class="row-item">
-              <div class="row-head">
-                <div class="row-meta">
-                  <span class="wb-badge" data-tone="neutral"># ${esc(ch?.name || "general")}</span>
-                  <span class="row-author">${esc(t.author)}</span>
-                  <span class="wb-muted">${esc(fmtTime(t.updatedAt))}</span>
+              <div class="msg-row">
+                ${av}
+                <div class="msg-main">
+                  <div class="row-head">
+                    <div class="row-meta">
+                      <span class="wb-badge" data-tone="neutral"># ${esc(ch?.name || "general")}</span>
+                      <span class="row-author">${esc(t.author)}</span>
+                      <span class="wb-muted">${esc(fmtTime(t.updatedAt))}</span>
+                    </div>
+                    <button type="button" class="link-btn hover-action" data-pin-thread="${esc(t.id)}">取消收藏</button>
+                  </div>
+                  <h3 class="row-title">${esc(t.title)}</h3>
+                  <div class="wb-muted">${esc(t.body.slice(0, 180))}</div>
+                  <div class="row-actions">
+                    <button type="button" class="subtle-btn" data-open-thread="${esc(t.id)}">${ICO.thread}<span>打开讨论 (${t.replies.length})</span></button>
+                    ${t.artifact ? `<button type="button" class="subtle-btn" data-preview-thread="${esc(t.id)}">${ICO.doc}<span>预览文档</span></button>` : ""}
+                  </div>
                 </div>
-                <button type="button" class="link-btn" data-pin-thread="${esc(t.id)}">取消收藏</button>
-              </div>
-              <h3 class="row-title">${esc(t.title)}</h3>
-              <div class="wb-muted">${esc(t.body.slice(0, 180))}</div>
-              <div class="row-actions">
-                <button type="button" class="subtle-btn" data-open-thread="${esc(t.id)}">${ICO.thread}<span>打开讨论 (${t.replies.length})</span></button>
-                ${t.artifact ? `<button type="button" class="subtle-btn" data-preview-thread="${esc(t.id)}">${ICO.doc}<span>预览文档</span></button>` : ""}
               </div>
             </article>`;
           })
@@ -651,37 +810,47 @@ function renderDetailPane() {
 
     const blocks = [
       `<article class="row-item" style="padding-top:0">
-        <div class="row-head">
-          <div class="row-meta">
-            <span class="row-author">${esc(th.author)}</span>
-            <span class="wb-muted">${esc(fmtTime(th.createdAt))}</span>
+        <div class="msg-row">
+          ${renderAvatar({ label: th.author, size: 26, isBot: th.role === "agent", platform: th.sourceRef?.platform })}
+          <div class="msg-main">
+            <div class="row-head">
+              <div class="row-meta">
+                <span class="row-author">${esc(th.author)}</span>
+                <span class="wb-muted">${esc(fmtTime(th.createdAt))}</span>
+              </div>
+              <button type="button" class="link-btn" data-pin-thread="${esc(th.id)}">${th.pinned ? "已收藏" : "收藏"}</button>
+            </div>
+            <h3 class="row-title">${esc(th.title)}</h3>
+            <div class="md-view">${renderMarkdown(th.body)}</div>
+            ${
+              th.artifact
+                ? `<div class="row-actions"><button type="button" class="subtle-btn" data-preview-artifact-inline="root">${ICO.doc}<span>并排预览 ${esc(th.artifact.title)}</span></button></div>`
+                : ""
+            }
           </div>
-          <button type="button" class="link-btn" data-pin-thread="${esc(th.id)}">${th.pinned ? "已收藏" : "收藏"}</button>
         </div>
-        <h3 class="row-title">${esc(th.title)}</h3>
-        <div class="md-view">${renderMarkdown(th.body)}</div>
-        ${
-          th.artifact
-            ? `<div class="row-actions"><button type="button" class="subtle-btn" data-preview-artifact-inline="root">${ICO.doc}<span>并排预览 ${esc(th.artifact.title)}</span></button></div>`
-            : ""
-        }
       </article>`,
     ];
 
     for (const r of th.replies) {
       blocks.push(`<article class="row-item">
-        <div class="row-head">
-          <div class="row-meta">
-            <span class="row-author">${esc(r.author)}</span>
-            <span class="wb-muted">${esc(fmtTime(r.at))}</span>
+        <div class="msg-row">
+          ${renderAvatar({ label: r.author, size: 24, isBot: r.role !== "user" })}
+          <div class="msg-main">
+            <div class="row-head">
+              <div class="row-meta">
+                <span class="row-author">${esc(r.author)}</span>
+                <span class="wb-muted">${esc(fmtTime(r.at))}</span>
+              </div>
+            </div>
+            <div class="md-view">${renderMarkdown(r.text)}</div>
+            ${
+              r.artifact
+                ? `<div class="row-actions"><button type="button" class="subtle-btn" data-preview-reply="${esc(r.id)}">${ICO.doc}<span>预览 ${esc(r.artifact.title)}</span></button></div>`
+                : ""
+            }
           </div>
         </div>
-        <div class="md-view">${renderMarkdown(r.text)}</div>
-        ${
-          r.artifact
-            ? `<div class="row-actions"><button type="button" class="subtle-btn" data-preview-reply="${esc(r.id)}">${ICO.doc}<span>预览 ${esc(r.artifact.title)}</span></button></div>`
-            : ""
-        }
       </article>`);
     }
 
@@ -695,7 +864,7 @@ function renderDetailPane() {
     footer.hidden = false;
     footer.innerHTML = `
       <form id="form-thread-reply" class="composer-box">
-        <textarea name="text" rows="2" placeholder="继续追问或补充结论…" required></textarea>
+        <textarea name="text" rows="2" placeholder="继续追问或补充结论…（Ctrl+Enter 发送）" required></textarea>
         <div class="composer-bar">
           <label class="toggle-check">
             <input type="checkbox" name="invokeAgent" checked />
@@ -777,6 +946,30 @@ function jumpToSeq(seq) {
   if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
+async function triggerLocalDiscussionFromScope() {
+  if (store.activeView.kind !== "world_scope") return;
+  const ta = document.querySelector("#form-world-send textarea");
+  const text = ta ? ta.value.trim() : "";
+  if (!text) return;
+  const scopeKey = store.activeView.id;
+  const scope = store.world.scopes.find((s) => s.scopeKey === scopeKey);
+  try {
+    const res = await wbApi("/threads", {
+      channelId: store.board.channels[0]?.id || "ch_general",
+      title: `围绕「${scopeDisplayName(scope)}」的讨论`,
+      body: text,
+      sourceRef: { platform: scope?.platform || "world", scopeKey, chatLabel: scopeDisplayName(scope) },
+      invokeAgent: true,
+    });
+    if (ta) ta.value = "";
+    store.board = res.state;
+    store.detail = { open: true, tab: "thread", threadId: res.thread.id, artifact: null, summaryId: store.detail.summaryId };
+    renderAll();
+  } catch (err) {
+    showError(err instanceof Error ? err.message : String(err));
+  }
+}
+
 async function triggerSummaryForCurrentView() {
   showError("");
   try {
@@ -829,7 +1022,37 @@ async function triggerSummaryForCurrentView() {
   }
 }
 
+function bindAvatarImageEvents() {
+  document.addEventListener(
+    "load",
+    (e) => {
+      const el = e.target;
+      if (el instanceof HTMLImageElement && el.classList.contains("av-img")) {
+        el.classList.add("loaded");
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    "error",
+    (e) => {
+      const el = e.target;
+      if (el instanceof HTMLImageElement && el.classList.contains("av-img")) {
+        const url = el.dataset.avatarUrl;
+        if (url) {
+          if (failedAvatarUrls.size > 500) failedAvatarUrls.clear();
+          failedAvatarUrls.add(url);
+        }
+        el.remove();
+      }
+    },
+    true,
+  );
+}
+
 function bindEvents() {
+  bindAvatarImageEvents();
+
   $("btn-refresh-all").addEventListener("click", () => void refreshAll());
   $("btn-help").addEventListener("click", () => $("modal-help").showModal());
   $("close-help").addEventListener("click", () => $("modal-help").close());
@@ -918,12 +1141,37 @@ function bindEvents() {
     }
   });
 
+  // Keyboard shortcuts: Esc closes drawer; Ctrl/Cmd+Enter submits safely
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !document.querySelector("dialog[open]") && store.detail.open) {
+      store.detail.open = false;
+      renderDetailPane();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && e.target instanceof HTMLTextAreaElement) {
+      const form = e.target.closest("form");
+      if (!form) return;
+      e.preventDefault();
+      if (form.id === "form-world-send") {
+        // Safe default: keyboard shortcut asks AI locally, NEVER accidentally sends to external group!
+        void triggerLocalDiscussionFromScope();
+      } else {
+        form.requestSubmit();
+      }
+    }
+  });
+
   document.body.addEventListener("click", async (e) => {
     const target = e.target;
     if (!(target instanceof Element)) return;
 
     if (target.closest("#btn-open-guide")) {
       $("modal-help").showModal();
+      return;
+    }
+    if (target.closest("#btn-mark-all-read")) {
+      markAllScopesRead();
+      renderAll();
       return;
     }
     if (target.closest("#btn-go-tasks")) {
@@ -966,6 +1214,8 @@ function bindEvents() {
       const scopeKey = scBtn.dataset.openScope;
       store.activeView = { kind: "world_scope", id: scopeKey };
       store.highlightSeq = null;
+      const scope = store.world.scopes.find((s) => s.scopeKey === scopeKey);
+      if (scope) markScopeRead(scopeKey, scopeHistoryCount(scope));
       renderAll();
       try {
         await loadScopeMessages(scopeKey);
@@ -1107,27 +1357,8 @@ function bindEvents() {
       return;
     }
 
-    if (target.id === "btn-discuss-locally" && store.activeView.kind === "world_scope") {
-      const ta = document.querySelector("#form-world-send textarea");
-      const text = ta ? ta.value.trim() : "";
-      if (!text) return;
-      const scopeKey = store.activeView.id;
-      const scope = store.world.scopes.find((s) => s.scopeKey === scopeKey);
-      try {
-        const res = await wbApi("/threads", {
-          channelId: store.board.channels[0]?.id || "ch_general",
-          title: `围绕「${scopeDisplayName(scope)}」的讨论`,
-          body: text,
-          sourceRef: { platform: scope?.platform || "world", scopeKey, chatLabel: scopeDisplayName(scope) },
-          invokeAgent: true,
-        });
-        if (ta) ta.value = "";
-        store.board = res.state;
-        store.detail = { open: true, tab: "thread", threadId: res.thread.id, artifact: null, summaryId: store.detail.summaryId };
-        renderAll();
-      } catch (err) {
-        showError(err instanceof Error ? err.message : String(err));
-      }
+    if (target.closest("#btn-discuss-locally") && store.activeView.kind === "world_scope") {
+      await triggerLocalDiscussionFromScope();
       return;
     }
 
@@ -1172,28 +1403,28 @@ function bindEvents() {
       } catch (err) {
         showError(err instanceof Error ? err.message : String(err));
       }
-      return;
-    }
-
-    const tCustom = target.closest("[data-answer-task-custom]");
-    if (tCustom) {
-      const answer = window.prompt("请输入答复（将自动回流至关联线程）：");
-      if (!answer || !answer.trim()) return;
-      try {
-        const res = await wbApi(`/tasks/${encodeURIComponent(tCustom.dataset.answerTaskCustom)}/answer`, {
-          answer: answer.trim(),
-        });
-        store.board = res.state;
-        renderAll();
-      } catch (err) {
-        showError(err instanceof Error ? err.message : String(err));
-      }
     }
   });
 
   document.body.addEventListener("submit", async (e) => {
     const form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
+
+    const inlineTaskId = form.dataset.inlineTaskForm;
+    if (inlineTaskId) {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const answer = String(fd.get("answer") || "").trim();
+      if (!answer) return;
+      try {
+        const res = await wbApi(`/tasks/${encodeURIComponent(inlineTaskId)}/answer`, { answer });
+        store.board = res.state;
+        renderAll();
+      } catch (err) {
+        showError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
 
     if (form.id === "form-new-thread" && store.activeView.kind === "channel") {
       e.preventDefault();
@@ -1259,7 +1490,7 @@ function bindEvents() {
       if (!text) return;
       const scopeKey = store.activeView.id;
       const scope = store.world.scopes.find((s) => s.scopeKey === scopeKey);
-      if (!window.confirm(`确认向「${scopeDisplayName(scope) || scopeKey}」发送这条消息吗？`)) return;
+      if (!window.confirm(`确认向外部群「${scopeDisplayName(scope) || scopeKey}」发送这条消息吗？`)) return;
       try {
         await worldApi("/runtime/send", { scopeKey, text });
         form.reset();
