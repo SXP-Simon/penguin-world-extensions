@@ -26,6 +26,10 @@ body {
   grid-template-columns: 248px minmax(0, 1fr) 420px;
 }
 
+.shell.has-detail.wide-detail {
+  grid-template-columns: 228px minmax(0, 1fr) min(680px, 56vw);
+}
+
 /* ---- Left Sidebar ---- */
 .sidebar {
   display: flex;
@@ -633,6 +637,7 @@ body {
   padding: 16px 6px;
   border-bottom: 1px solid var(--wb-border);
   transition: background-color 140ms ease;
+  scroll-margin-top: 12px;
 }
 
 .row-item:first-child {
@@ -894,9 +899,24 @@ body {
   border-radius: 4px;
 }
 
+.code-fold {
+  margin-top: 8px;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius);
+  padding: 6px 10px;
+  background: var(--wb-surface);
+}
+
+.code-fold summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  color: var(--wb-muted);
+  user-select: none;
+}
+
 .html-sandbox {
   width: 100%;
-  min-height: 440px;
+  min-height: 480px;
   border: 1px solid var(--wb-border);
   border-radius: var(--wb-radius);
   background: #ffffff;

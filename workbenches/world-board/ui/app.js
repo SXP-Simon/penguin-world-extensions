@@ -46,11 +46,13 @@ const store = {
   activeView: { kind: "home", id: "home" }, // home | channel | world_scope | tasks | saved
   detail: {
     open: false,
+    wide: false,
     tab: "thread", // thread | preview | summary
     threadId: null,
     artifact: null,
     summaryId: null,
   },
+  summaryPendingTarget: null,
   highlightSeq: null,
   showArtifactForm: false,
 };
@@ -679,7 +681,7 @@ function renderChannelView(channelId) {
                 </div>
                 <button type="button" class="link-btn hover-action" data-pin-thread="${esc(t.id)}">${t.pinned ? "已收藏" : "收藏"}</button>
               </div>
-              <h3 class="row-title">${esc(t.title)}</h3>
+              ${t.title.trim() && t.title.trim() !== t.body.trim() ? `<h3 class="row-title">${esc(t.title)}</h3>` : ""}
               <div class="md-view">${renderMarkdown(t.body)}</div>
               <div class="row-actions">
                 <button type="button" class="subtle-btn" data-open-thread="${esc(t.id)}">${ICO.thread}<span>讨论线程 (${t.replies.length})</span></button>
@@ -962,8 +964,21 @@ function renderSavedView() {
           .join("")}</div>`;
 }
 
+function renderReplyBodyWithArtifact(text, artifact) {
+  if (!artifact) return `<div class="md-view">${renderMarkdown(text)}</div>`;
+  const fenceRe = /```(?:html|markdown)\s*\n[\s\S]{40,}?\n```/i;
+  const match = fenceRe.exec(text);
+  if (!match) return `<div class="md-view">${renderMarkdown(text)}</div>`;
+  const prose = text.replace(fenceRe, "").trim();
+  return [
+    prose ? `<div class="md-view">${renderMarkdown(prose)}</div>` : "",
+    `<details class="code-fold"><summary>查看源码（${esc(artifact.title)}）</summary><pre style="margin-top:8px"><code>${esc(artifact.content)}</code></pre></details>`,
+  ].join("");
+}
+
 function renderDetailPane() {
   $("shell").classList.toggle("has-detail", store.detail.open);
+  $("shell").classList.toggle("wide-detail", store.detail.open && store.detail.wide);
   $("detail-pane").hidden = !store.detail.open;
   if (!store.detail.open) return;
 
@@ -983,6 +998,7 @@ function renderDetailPane() {
       return;
     }
 
+    const showThTitle = th.title.trim() && th.title.trim() !== th.body.trim();
     const blocks = [
       `<article class="row-item" style="padding-top:0">
         <div class="msg-row">
@@ -995,13 +1011,13 @@ function renderDetailPane() {
               </div>
               <button type="button" class="link-btn" data-pin-thread="${esc(th.id)}">${th.pinned ? "已收藏" : "收藏"}</button>
             </div>
-            <h3 class="row-title">${esc(th.title)}</h3>
-            <div class="md-view">${renderMarkdown(th.body)}</div>
+            ${showThTitle ? `<h3 class="row-title">${esc(th.title)}</h3>` : ""}
             ${
               th.artifact
-                ? `<div class="row-actions"><button type="button" class="subtle-btn" data-preview-artifact-inline="root">${ICO.doc}<span>并排预览 ${esc(th.artifact.title)}</span></button></div>`
+                ? `<div class="row-actions" style="margin:6px 0 8px"><button type="button" class="choice-btn" data-preview-artifact-inline="root">${ICO.doc}<span>并排预览 ${esc(th.artifact.title)}</span></button></div>`
                 : ""
             }
+            <div class="md-view">${renderMarkdown(th.body)}</div>
           </div>
         </div>
       </article>`,
@@ -1018,12 +1034,12 @@ function renderDetailPane() {
                 <span class="wb-muted">${esc(fmtTime(r.at))}</span>
               </div>
             </div>
-            <div class="md-view">${renderMarkdown(r.text)}</div>
             ${
               r.artifact
-                ? `<div class="row-actions"><button type="button" class="subtle-btn" data-preview-reply="${esc(r.id)}">${ICO.doc}<span>预览 ${esc(r.artifact.title)}</span></button></div>`
+                ? `<div class="row-actions" style="margin:6px 0 8px"><button type="button" class="choice-btn" data-preview-reply="${esc(r.id)}">${ICO.doc}<span>预览 ${esc(r.artifact.title)}</span></button></div>`
                 : ""
             }
+            ${renderReplyBodyWithArtifact(r.text, r.artifact)}
           </div>
         </div>
       </article>`);
@@ -1078,6 +1094,10 @@ function renderDetailPane() {
   }
 
   if (store.detail.tab === "summary") {
+    if (store.summaryPendingTarget) {
+      body.innerHTML = `<div class="running-line">正在读取近期消息并启动私密摘要，绝不向外部群发送消息…</div>`;
+      return;
+    }
     const sum = store.board.summaries.find((s) => s.id === store.detail.summaryId) || store.board.summaries[0];
     if (!sum) {
       body.innerHTML = `<div class="empty-state"><strong>还没有私密摘要</strong><p>打开任意外部群聊或本地频道，点右上角「生成私密摘要」即可在这里查看，不会打扰群友。</p></div>`;
@@ -1118,7 +1138,7 @@ function jumpToSeq(seq) {
   store.highlightSeq = String(seq);
   renderAll();
   const el = document.querySelector(`[data-msg-seq="${CSS.escape(String(seq))}"]`);
-  if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 async function triggerLocalDiscussionFromScope() {
@@ -1147,12 +1167,30 @@ async function triggerLocalDiscussionFromScope() {
 
 async function triggerSummaryForCurrentView() {
   showError("");
+  const currentTargetId = store.activeView.id;
+  const existingRunning = store.board.summaries.find(
+    (s) => s.targetId === currentTargetId && s.status === "running",
+  );
+  if (existingRunning) {
+    store.detail = { ...store.detail, open: true, tab: "summary", summaryId: existingRunning.id };
+    renderDetailPane();
+    return;
+  }
+  if (store.summaryPendingTarget === currentTargetId) return;
+
   try {
     let payload;
     if (store.activeView.kind === "world_scope") {
       const scopeKey = store.activeView.id;
       const scope = store.world.scopes.find((s) => s.scopeKey === scopeKey);
-      const msgs = store.world.messagesByScope.get(scopeKey)?.messages || [];
+      let msgs = store.world.messagesByScope.get(scopeKey)?.messages;
+      if (!Array.isArray(msgs)) {
+        store.summaryPendingTarget = scopeKey;
+        store.detail = { ...store.detail, open: true, tab: "summary" };
+        renderDetailPane();
+        const loaded = await loadScopeMessages(scopeKey);
+        msgs = loaded?.messages || [];
+      }
       payload = {
         targetType: "world_scope",
         targetId: scopeKey,
@@ -1179,21 +1217,28 @@ async function triggerSummaryForCurrentView() {
       };
     }
     if (!payload || payload.messages.length === 0) {
+      store.summaryPendingTarget = null;
       showError("当前视图暂无可读历史消息，请先选择已有聊天记录的群聊或频道。");
+      renderDetailPane();
       return;
     }
+    store.summaryPendingTarget = payload.targetId;
+    store.detail = { ...store.detail, open: true, tab: "summary" };
+    renderDetailPane();
     const res = await wbApi("/summaries", payload);
+    store.summaryPendingTarget = null;
     store.board = res.state;
     store.detail = {
+      ...store.detail,
       open: true,
       tab: "summary",
-      threadId: store.detail.threadId,
-      artifact: store.detail.artifact,
       summaryId: res.summary.id,
     };
     renderAll();
   } catch (err) {
+    store.summaryPendingTarget = null;
     showError(err instanceof Error ? err.message : String(err));
+    renderDetailPane();
   }
 }
 
@@ -1238,15 +1283,22 @@ function bindEvents() {
 
   $("nav-home").addEventListener("click", () => {
     store.activeView = { kind: "home", id: "home" };
+    if (store.detail.tab === "summary") store.detail.open = false;
     renderAll();
   });
   $("nav-tasks").addEventListener("click", () => {
     store.activeView = { kind: "tasks", id: "tasks" };
+    store.detail.open = false;
     renderAll();
   });
   $("nav-saved").addEventListener("click", () => {
     store.activeView = { kind: "saved", id: "saved" };
+    if (store.detail.tab === "summary") store.detail.open = false;
     renderAll();
+  });
+  $("btn-toggle-wide").addEventListener("click", () => {
+    store.detail.wide = !store.detail.wide;
+    renderDetailPane();
   });
   $("btn-close-detail").addEventListener("click", () => {
     store.detail.open = false;
@@ -1368,13 +1420,18 @@ function bindEvents() {
       const scopeKey = quickSum.dataset.quickSummary;
       store.activeView = { kind: "world_scope", id: scopeKey };
       store.highlightSeq = null;
+      store.summaryPendingTarget = scopeKey;
+      store.detail = { ...store.detail, open: true, tab: "summary" };
       renderAll();
       try {
         await loadScopeMessages(scopeKey);
+        store.summaryPendingTarget = null;
         renderAll();
         await triggerSummaryForCurrentView();
       } catch (err) {
+        store.summaryPendingTarget = null;
         showError(err instanceof Error ? err.message : String(err));
+        renderAll();
       }
       return;
     }
@@ -1383,6 +1440,7 @@ function bindEvents() {
     if (chBtn) {
       store.activeView = { kind: "channel", id: chBtn.dataset.openChannel };
       store.highlightSeq = null;
+      store.detail.open = false;
       renderAll();
       return;
     }
@@ -1392,6 +1450,7 @@ function bindEvents() {
       const scopeKey = scBtn.dataset.openScope;
       store.activeView = { kind: "world_scope", id: scopeKey };
       store.highlightSeq = null;
+      store.detail.open = false;
       const scope = store.world.scopes.find((s) => s.scopeKey === scopeKey);
       if (scope) markScopeRead(scopeKey, scopeHistoryCount(scope));
       renderAll();

@@ -106,9 +106,14 @@
             <button type="button" class="seg-tab" role="tab" data-tab="preview">文档预览</button>
             <button type="button" class="seg-tab" role="tab" data-tab="summary">私密摘要</button>
           </div>
-          <button type="button" class="ghost-icon" id="btn-close-detail" title="关闭侧栏" aria-label="关闭侧栏">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
+          <div style="display:inline-flex;align-items:center;gap:2px">
+            <button type="button" class="ghost-icon" id="btn-toggle-wide" title="加宽或还原侧栏" aria-label="加宽或还原侧栏">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            </button>
+            <button type="button" class="ghost-icon" id="btn-close-detail" title="关闭侧栏" aria-label="关闭侧栏">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
         </header>
         <div class="drawer-scroll" id="detail-body"></div>
         <footer class="drawer-foot" id="detail-footer" hidden></footer>
@@ -154,7 +159,7 @@
         </label>
         <div class="dlg-actions">
           <button type="button" id="cancel-task">取消</button>
-          <button type="submit" class="wb-primary">加入收件箱</button>
+          <button type="submit" class="wb-primary">添加到待处理</button>
         </div>
       </form>
     </dialog>
