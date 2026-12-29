@@ -78,11 +78,20 @@ export function extractScopeChatId(scopeKey) {
 
 export const failedAvatarUrls = new Set();
 
+let avatarRevision = 2;
+
+export function bumpAvatarRevision() {
+  avatarRevision += 1;
+  failedAvatarUrls.clear();
+}
+
 export function buildWorldAvatarUrl({ platform, botId, kind, targetId, scopeKey }) {
   if (!platform || !botId) return "";
   const qs = new URLSearchParams({ platform, botId, kind });
   if (targetId) qs.set("targetId", String(targetId));
   if (scopeKey) qs.set("scopeKey", String(scopeKey));
+  qs.set("v", String(avatarRevision));
+  if (avatarRevision > 2) qs.set("refresh", "1");
   return `/api/world/avatar?${qs.toString()}`;
 }
 

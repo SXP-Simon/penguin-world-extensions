@@ -1,6 +1,7 @@
 import { esc, fmtTime, platformShort, renderMarkdown } from "./render.js";
 import {
   ICO,
+  bumpAvatarRevision,
   extractScopeChatId,
   failedAvatarUrls,
   platformIconSvg,
@@ -1065,7 +1066,10 @@ function bindAvatarImageEvents() {
 function bindEvents() {
   bindAvatarImageEvents();
 
-  $("btn-refresh-all").addEventListener("click", () => void refreshAll());
+  $("btn-refresh-all").addEventListener("click", () => {
+    bumpAvatarRevision();
+    void refreshAll();
+  });
   $("btn-help").addEventListener("click", () => $("modal-help").showModal());
   $("close-help").addEventListener("click", () => $("modal-help").close());
   $("close-help-x").addEventListener("click", () => $("modal-help").close());
