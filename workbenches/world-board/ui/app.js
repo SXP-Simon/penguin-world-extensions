@@ -610,11 +610,19 @@ function renderWorldScopeView(scopeKey) {
         const isOut = m.direction === "outbound";
         const sender = m.senderLabel || m.senderId || (isOut ? "机器人" : "群成员");
         const attCount = Array.isArray(m.attachments) ? m.attachments.length : 0;
+        const rawSenderId = String(m.senderId || "").trim();
+        const isGenericBotSender =
+          !rawSenderId ||
+          rawSenderId === botId ||
+          rawSenderId === "bot" ||
+          rawSenderId === "assistant" ||
+          rawSenderId === "system";
+        const useSelfBotAvatar = isOut && isGenericBotSender;
         const avatarHtml = renderAvatar({
           platform: pf,
           botId,
-          kind: isOut ? "bot" : "user",
-          targetId: isOut ? botId : m.senderId,
+          kind: useSelfBotAvatar ? "bot" : "user",
+          targetId: useSelfBotAvatar ? botId : rawSenderId,
           scopeKey,
           label: sender,
           size: 28,
