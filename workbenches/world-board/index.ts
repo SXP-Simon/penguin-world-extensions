@@ -107,13 +107,13 @@ function createInitialState(): BoardState {
       {
         id: "ch_general",
         name: "general",
-        description: "人机共处主频道：讨论进展、附带文档/HTML 预览与跨平台任务协同",
+        description: "主协作频道：记录进展、与 AI 深入讨论或承接外部群聊的话题",
         createdAt: now,
       },
       {
         id: "ch_research",
         name: "research",
-        description: "深度调研与长文审阅：适合并排预览 Markdown 报告、代码与网页看板",
+        description: "调研与文档审阅：适合并排查看长文报告、代码片段与 HTML 预览",
         createdAt: now,
       },
     ],
@@ -122,26 +122,26 @@ function createInitialState(): BoardState {
         id: "th_welcome",
         channelId: "ch_general",
         seq: 1,
-        title: "欢迎使用 Penguin 协作看板（World Board 实验版）",
-        author: "System",
+        title: "欢迎来到协作看板",
+        author: "Penguin",
         role: "agent",
         body:
-          "这是一个融合 msgboard 协作体验与 Penguin World 5 平台实时能力的原生 Workbench：\n" +
-          "- 左侧直接浏览原生频道，或切换查看实时在线的 QQ / 飞书 / GitHub / Discord / Telegram 空间；\n" +
-          "- 点击任意消息的「线程」在右侧展开讨论，勾选「同时唤醒 Agent」即可在线程内运行真实 Penguin 会话；\n" +
-          "- 点击「生成共享摘要」在隔离会话产出带 `[#seq]` 锚点的摘要卡，绝不向外部群刷屏；\n" +
-          "- 「决策收件箱」统一汇总 5 平台待审批、跨群提问与本地待决策任务。",
+          "这里把你的本地 AI 协作和已接入的多平台群聊收进同一个安静工作台：\n" +
+          "- 在左侧任选一个已接入的外部群聊，点击「生成私密摘要」，AI 只在右侧栏为你提炼重点，不会往群里刷屏；\n" +
+          "- 看到想深挖的群消息，点击「带去和 AI 聊」，即可拉回本地独立线程讨论；\n" +
+          "- 帖子或 AI 生成的 Markdown 报告与 HTML 网页，可以直接在右侧「文档预览」并排查看；\n" +
+          "- 左侧「待处理任务」统一汇集各平台的审批请求与提问，点一下完成批复。",
         artifact: {
           id: "art_welcome_guide",
-          title: "协作看板速览.md",
+          title: "快速上手指南.md",
           kind: "markdown",
           content:
-            "# Penguin 协作看板（实验版）\n\n" +
-            "## 核心能力\n" +
-            "1. **原生频道 + 线程抽屉**：消息流保持清爽，长讨论收入右侧 Thread。\n" +
-            "2. **产物并排预览**：支持 `Markdown`、`HTML (sandbox)`、`Code`、`JSON` 与消息线程并排阅读。\n" +
-            "3. **5 平台实时桥接**：直接读取本地运行中的 QQ / 飞书 / GitHub / Discord / Telegram 历史，支持一键拉入本地线程讨论，或按需生成不刷屏的共享摘要。\n" +
-            "4. **统一决策收件箱**：把 World 审批、跨群提问与本地任务收口到一处，集中答复。\n",
+            "# 协作看板快速上手\n\n" +
+            "## 常用场景\n" +
+            "1. **安静看群与私密摘要**：打开任意 QQ / 飞书 / GitHub / Discord / Telegram 群聊，一键提炼重点并附带原消息跳转定位，不打扰群友。\n" +
+            "2. **把长话题拉回本地深聊**：点任意群消息右上角的「带去和 AI 聊」，自动建线程并唤醒 AI，支持持续追问。\n" +
+            "3. **文档与网页并排预览**：支持 `Markdown`、`HTML`、`Code`、`JSON` 与讨论线程并排阅读。\n" +
+            "4. **集中处理审批与提问**：所有待拍板事项统一收口在「待处理任务」，批复后自动回流原对话。\n",
         },
         pinned: true,
         runStatus: "idle",
@@ -217,14 +217,24 @@ export default {
           if (!raw || raw.version !== 1 || !Array.isArray(raw.channels)) {
             return createInitialState();
           }
-          return structuredClone({
-            version: 1,
+          const state: BoardState = structuredClone({
+            version: 1 as const,
             nextSeq: typeof raw.nextSeq === "number" ? raw.nextSeq : 10,
             channels: raw.channels,
             threads: Array.isArray(raw.threads) ? raw.threads : [],
             summaries: Array.isArray(raw.summaries) ? raw.summaries : [],
             tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
           });
+          // Smoothly refresh the untouched initial welcome seed if it came from an older template
+          const welcome = state.threads.find((t) => t.id === "th_welcome");
+          if (welcome && welcome.author === "System" && welcome.replies.length === 0) {
+            const fresh = createInitialState().threads[0];
+            welcome.title = fresh.title;
+            welcome.author = fresh.author;
+            welcome.body = fresh.body;
+            welcome.artifact = fresh.artifact;
+          }
+          return state;
         };
 
         const save = (state: BoardState) => host.setState(state);
@@ -611,7 +621,7 @@ export default {
                           seq: state.nextSeq++,
                           role: "system",
                           author: "决策收件箱回流",
-                          text: `✅ 已回答任务「${task.question}」：\n${answer}`,
+                          text: `已答复任务「${task.question}」：\n${answer}`,
                           at: now,
                         });
                         th.updatedAt = now;

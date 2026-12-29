@@ -3,122 +3,194 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>协作看板 · World Board</title>
+    <title>协作看板</title>
     <link rel="stylesheet" href="/workbench-ui.css" />
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./app.js"></script>
   </head>
   <body>
-    <div class="board-shell" id="shell">
-      <!-- Left Navigation Rail -->
-      <aside class="rail" aria-label="频道与多平台导航">
-        <header class="rail-head">
-          <div class="rail-brand">
-            <span class="brand-title">协作看板</span>
-            <span class="pill-live" id="world-online-pill">连接中</span>
+    <div class="shell" id="shell">
+      <!-- Left Sidebar -->
+      <aside class="sidebar" aria-label="导航">
+        <header class="sidebar-head">
+          <div class="brand">
+            <span class="brand-name">协作看板</span>
+            <span class="live-dot" id="live-dot" title="连接状态"></span>
           </div>
-          <button type="button" class="icon-btn" id="btn-refresh-all" title="刷新所有频道与 5 平台状态">↻</button>
+          <div class="sidebar-head-actions">
+            <button type="button" class="ghost-icon" id="btn-help" title="使用说明" aria-label="使用说明">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </button>
+            <button type="button" class="ghost-icon" id="btn-refresh-all" title="刷新数据" aria-label="刷新数据">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
         </header>
 
-        <nav class="rail-nav">
-          <button type="button" class="nav-row" data-view="tasks" id="nav-tasks">
-            <span class="nav-label">决策收件箱</span>
-            <span class="count-pill" id="badge-tasks" hidden>0</span>
-          </button>
-          <button type="button" class="nav-row" data-view="saved" id="nav-saved">
-            <span class="nav-label">收藏线程</span>
-            <span class="count-pill neutral" id="badge-saved" hidden>0</span>
-          </button>
+        <nav class="sidebar-scroll">
+          <div class="nav-block">
+            <button type="button" class="nav-item" id="nav-home" data-view="home">
+              <span class="nav-item-left">
+                <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                <span>开始与概览</span>
+              </span>
+            </button>
+            <button type="button" class="nav-item" id="nav-tasks" data-view="tasks">
+              <span class="nav-item-left">
+                <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                <span>待处理任务</span>
+              </span>
+              <span class="wb-badge" data-tone="attention" id="badge-tasks" hidden>0</span>
+            </button>
+            <button type="button" class="nav-item" id="nav-saved" data-view="saved">
+              <span class="nav-item-left">
+                <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                <span>已收藏讨论</span>
+              </span>
+              <span class="wb-badge" data-tone="neutral" id="badge-saved" hidden>0</span>
+            </button>
+          </div>
 
-          <div class="rail-section-head">
-            <span>原生协作频道</span>
-            <button type="button" class="text-btn" id="btn-new-channel">+ 新建</button>
+          <div class="section-head">
+            <span>本地协作频道</span>
+            <button type="button" class="link-btn" id="btn-new-channel">新建</button>
           </div>
-          <div id="channel-list" class="nav-group"></div>
+          <div class="nav-block" id="channel-list"></div>
 
-          <div class="rail-section-head">
-            <span>World 5 平台桥接</span>
-            <span class="muted-xs" id="scope-count">0</span>
+          <div class="section-head">
+            <span>外部群聊与频道</span>
+            <span class="wb-muted" id="scope-summary-count">0</span>
           </div>
-          <div class="platform-tabs" id="platform-filter">
-            <button type="button" class="pf-chip active" data-pf="all">全部</button>
-            <button type="button" class="pf-chip" data-pf="qq">QQ</button>
-            <button type="button" class="pf-chip" data-pf="feishu">飞书</button>
-            <button type="button" class="pf-chip" data-pf="github">GH</button>
-            <button type="button" class="pf-chip" data-pf="discord">DC</button>
-            <button type="button" class="pf-chip" data-pf="telegram">TG</button>
+          <div class="scope-controls">
+            <input id="scope-search" type="search" placeholder="搜索群聊…" aria-label="筛选群聊名称" />
+            <select id="platform-select" aria-label="按平台筛选">
+              <option value="all">全部</option>
+              <option value="qq">QQ</option>
+              <option value="feishu">飞书</option>
+              <option value="github">GitHub</option>
+              <option value="discord">Discord</option>
+              <option value="telegram">Telegram</option>
+            </select>
           </div>
-          <div id="scope-list" class="nav-group"></div>
+          <div class="nav-block" id="scope-list"></div>
         </nav>
+
+        <footer class="sidebar-foot" id="sidebar-foot">
+          <span class="wb-muted" id="world-status-text">正在检查平台连接…</span>
+        </footer>
       </aside>
 
-      <!-- Center Main Stream -->
-      <main class="main-pane">
-        <header class="main-head">
-          <div class="main-head-left">
-            <h1 id="view-title">加载中…</h1>
-            <p id="view-sub" class="main-sub"></p>
+      <!-- Main Column -->
+      <main class="main">
+        <header class="topbar" id="topbar">
+          <div class="topbar-titles">
+            <h1 id="view-title">协作看板</h1>
+            <p id="view-sub" class="wb-muted"></p>
           </div>
-          <div class="main-head-actions" id="view-actions"></div>
+          <div class="topbar-actions" id="view-actions"></div>
         </header>
 
-        <div id="banner-error" class="banner-error" role="alert" hidden></div>
-        <div id="summary-strip" class="summary-strip" hidden></div>
-        <section id="stream-body" class="stream-body"></section>
-        <footer id="composer-slot" class="composer-slot" hidden></footer>
+        <div id="banner-error" class="alert-bar" role="alert" hidden></div>
+        <div id="summary-strip" class="summary-bar" hidden></div>
+        <div class="content-scroll" id="content-scroll">
+          <div class="content-inner" id="stream-body"></div>
+        </div>
+        <footer class="composer-wrap" id="composer-slot" hidden></footer>
       </main>
 
-      <!-- Right Side-by-Side Context Drawer (Thread / File Preview / Summary) -->
-      <aside class="detail-pane" id="detail-pane" hidden>
-        <header class="detail-head">
-          <div class="detail-tabs" id="detail-tabs">
-            <button type="button" class="detail-tab active" data-tab="thread" id="dtab-thread">线程</button>
-            <button type="button" class="detail-tab" data-tab="preview" id="dtab-preview">产物预览</button>
-            <button type="button" class="detail-tab" data-tab="summary" id="dtab-summary">摘要</button>
+      <!-- Right Context Drawer (Thread / Document Preview / Private Summary) -->
+      <aside class="drawer" id="detail-pane" hidden aria-label="详情侧栏">
+        <header class="drawer-head">
+          <div class="seg-tabs" id="detail-tabs" role="tablist">
+            <button type="button" class="seg-tab active" role="tab" data-tab="thread">讨论线程</button>
+            <button type="button" class="seg-tab" role="tab" data-tab="preview">文档预览</button>
+            <button type="button" class="seg-tab" role="tab" data-tab="summary">私密摘要</button>
           </div>
-          <button type="button" class="icon-btn" id="btn-close-detail" title="关闭侧栏">×</button>
+          <button type="button" class="ghost-icon" id="btn-close-detail" title="关闭侧栏" aria-label="关闭侧栏">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
         </header>
-        <div id="detail-body" class="detail-body"></div>
-        <footer id="detail-footer" class="detail-footer" hidden></footer>
+        <div class="drawer-scroll" id="detail-body"></div>
+        <footer class="drawer-foot" id="detail-footer" hidden></footer>
       </aside>
     </div>
 
-    <!-- Lightweight New Channel Modal -->
-    <dialog id="modal-channel" class="wb-modal">
-      <form id="form-channel" class="modal-form">
+    <!-- New Channel Dialog -->
+    <dialog id="modal-channel">
+      <header class="dlg-head">
         <h2>新建协作频道</h2>
+        <button type="button" class="ghost-icon" id="cancel-channel-x" aria-label="关闭">×</button>
+      </header>
+      <form id="form-channel" class="dlg-body">
         <label>
           <span>频道名称</span>
-          <input name="name" placeholder="例如：design-review 或 x-bili" maxlength="40" required />
+          <input name="name" placeholder="例如：产品讨论、周报审阅" maxlength="40" required />
         </label>
         <label>
-          <span>用途说明（可选）</span>
-          <input name="description" placeholder="一句话说明该频道协作主题" maxlength="160" />
+          <span>说明（可选）</span>
+          <input name="description" placeholder="一句话说明这个频道用来聊什么" maxlength="160" />
         </label>
-        <div class="modal-actions">
+        <div class="dlg-actions">
           <button type="button" id="cancel-channel">取消</button>
-          <button type="submit" class="wb-primary">创建频道</button>
+          <button type="submit" class="wb-primary">创建</button>
         </div>
       </form>
     </dialog>
 
-    <!-- Lightweight New Native Task Modal -->
-    <dialog id="modal-task" class="wb-modal">
-      <form id="form-task" class="modal-form">
-        <h2>添加待决策任务</h2>
+    <!-- New Task Dialog -->
+    <dialog id="modal-task">
+      <header class="dlg-head">
+        <h2>添加待处理任务</h2>
+        <button type="button" class="ghost-icon" id="cancel-task-x" aria-label="关闭">×</button>
+      </header>
+      <form id="form-task" class="dlg-body">
         <label>
-          <span>需要拍板的问题</span>
-          <textarea name="question" rows="3" placeholder="例如：是否将新版本发布到生产群？" required></textarea>
+          <span>需要决定的事项</span>
+          <textarea name="question" rows="3" placeholder="例如：今天下午是否发布新版本？" required></textarea>
         </label>
         <label>
-          <span>快捷选项（可选，用逗号分隔）</span>
-          <input name="options" placeholder="例如：批准发布, 暂缓并补充测试" />
+          <span>预设选项（可选，逗号分隔）</span>
+          <input name="options" placeholder="例如：同意发布, 延后一天" />
         </label>
-        <div class="modal-actions">
+        <div class="dlg-actions">
           <button type="button" id="cancel-task">取消</button>
           <button type="submit" class="wb-primary">加入收件箱</button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Quick Guide Dialog -->
+    <dialog id="modal-help">
+      <header class="dlg-head">
+        <h2>怎么使用协作看板</h2>
+        <button type="button" class="ghost-icon" id="close-help-x" aria-label="关闭">×</button>
+      </header>
+      <div class="dlg-body guide-dialog">
+        <div class="guide-step">
+          <span class="guide-num">1</span>
+          <div>
+            <strong>无打扰查看和总结外部群聊</strong>
+            <p class="wb-muted">在左侧「外部群聊与频道」点选任意已接入的 QQ、飞书、GitHub、Discord 或 Telegram 群。点击「生成私密摘要」，AI 会把重点提炼到右侧栏并附带原消息定位，绝不会往群里刷屏。</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <span class="guide-num">2</span>
+          <div>
+            <strong>把群里的长话题拉回本地和 AI 深聊</strong>
+            <p class="wb-muted">看到某条群消息想深入研究，点右上角「带去和 AI 聊」，会自动在本地频道建一条独立线程并唤醒 AI；如果生成了 Markdown 报告或 HTML 网页，可以直接在右侧「文档预览」并排查看。</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <span class="guide-num">3</span>
+          <div>
+            <strong>在一处集中处理所有待审批与提问</strong>
+            <p class="wb-muted">切到左上角「待处理任务」，这里自动汇集各平台的审批请求、跨群提问和看板任务。点一下完成批复，结果会自动回流到原来的群或线程。</p>
+          </div>
+        </div>
+        <div class="dlg-actions">
+          <button type="button" class="wb-primary" id="close-help">我知道了</button>
+        </div>
+      </div>
     </dialog>
   </body>
 </html>
