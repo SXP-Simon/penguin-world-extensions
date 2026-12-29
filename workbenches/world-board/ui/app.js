@@ -36,6 +36,7 @@ const store = {
     scopes: [],
     approvals: [],
     questions: [],
+    workers: [],
     messagesByScope: new Map(),
   },
   readCursors: loadReadCursors(),
@@ -176,10 +177,11 @@ async function loadBoardState() {
 
 async function loadWorldOverview() {
   try {
-    const [ov, apr, qs] = await Promise.all([
+    const [ov, apr, qs, wrk] = await Promise.all([
       worldApi("/overview"),
       worldApi("/approvals?status=pending").catch(() => ({ approvals: [] })),
       worldApi("/runtime/questions?status=pending").catch(() => ({ questions: [] })),
+      worldApi("/runtime/workers").catch(() => ({ workers: [] })),
     ]);
     store.world.bots = Array.isArray(ov.bots) ? ov.bots : [];
     const rawScopes = Array.isArray(ov.scopes) ? ov.scopes : [];
@@ -196,6 +198,7 @@ async function loadWorldOverview() {
     });
     store.world.approvals = Array.isArray(apr.approvals) ? apr.approvals : [];
     store.world.questions = Array.isArray(qs.questions) ? qs.questions : [];
+    store.world.workers = Array.isArray(wrk.workers) ? wrk.workers : [];
     const online = store.world.bots.filter((b) => b.state === "connected").length;
     const total = store.world.bots.length;
     $("live-dot").classList.toggle("online", online > 0);
@@ -331,11 +334,11 @@ function renderSummaryStrip(targetId) {
 
 function renderHomeView() {
   const unreadScopesCount = store.world.scopes.filter((s) => isScopeUnread(s)).length;
-  $("view-title").textContent = "开始与概览";
-  $("view-sub").textContent = "把外部多平台群聊和 AI 深度协作收进同一个安静工作台";
+  $("view-title").textContent = "项目概览";
+  $("view-sub").textContent = "聚焦需要你拍板的事项、后台推进中的线程与近期交付物，其余噪音留在各自群聊";
   $("view-actions").innerHTML = `
     ${unreadScopesCount > 0 ? `<button type="button" id="btn-mark-all-read">全部标为已读 (${unreadScopesCount})</button>` : ""}
-    <button type="button" id="btn-open-guide">查看使用说明</button>
+    <button type="button" id="btn-open-guide">使用说明</button>
   `;
   $("summary-strip").hidden = true;
   $("composer-slot").hidden = true;
@@ -345,6 +348,172 @@ function renderHomeView() {
     store.world.scopes[0];
   const tasksCount = pendingTasksCount();
   const generalCh = store.board.channels[0];
+
+  // 1. Needs You (approvals + questions + pending local tasks, top 3 inline actionable)
+  const needsRows = [];
+  for (const apr of store.world.approvals.slice(0, 2)) {
+    needsRows.push(`<article class="row-item">
+      <div class="row-head">
+        <div class="row-meta">
+          <span class="wb-badge" data-tone="attention">待审批 · ${esc(apr.kindLabel || apr.kind)}</span>
+          <span class="wb-muted">${esc(fmtTime(apr.createdAt))}</span>
+        </div>
+      </div>
+      <div class="row-title">${esc(apr.title || apr.summary)}</div>
+      <div class="wb-muted" style="font-size:0.82rem">${esc((apr.impact || apr.summary || "").slice(0, 140))}</div>
+      <div class="row-actions">
+        <button type="button" class="btn-approve" data-resolve-apr="${esc(apr.id)}" data-decision="approved">批准</button>
+        <button type="button" class="btn-reject" data-resolve-apr="${esc(apr.id)}" data-decision="rejected">拒绝</button>
+      </div>
+    </article>`);
+  }
+  for (const q of store.world.questions.slice(0, 1)) {
+    const opts = Array.isArray(q.options) ? q.options : [];
+    const sc = store.world.scopes.find((s) => s.scopeKey === q.scopeKey);
+    needsRows.push(`<article class="row-item">
+      <div class="row-head">
+        <div class="row-meta">
+          <span class="wb-badge" data-tone="attention">跨群提问</span>
+          <span class="wb-muted inline-meta">${sc ? `${platformIconSvg(sc.platform, 13)}<span>${esc(scopeDisplayName(sc))}</span>` : "<span>外部会话</span>"}<span>· ${esc(fmtTime(q.createdAt))}</span></span>
+        </div>
+      </div>
+      <div class="row-title">${esc(q.question)}</div>
+      <div class="row-actions">
+        ${opts.map((o) => `<button type="button" class="choice-btn" data-answer-q="${esc(q.id)}" data-opt="${esc(o.id || o.label)}">${esc(o.label)}</button>`).join("")}
+      </div>
+    </article>`);
+  }
+  for (const t of store.board.tasks.filter((x) => x.status === "pending").slice(0, Math.max(0, 3 - needsRows.length))) {
+    needsRows.push(`<article class="row-item">
+      <div class="row-head">
+        <div class="row-meta">
+          <span class="wb-badge" data-tone="attention">待决定</span>
+          <span class="wb-muted">${esc(t.sourceLabel)} · ${esc(fmtTime(t.createdAt))}</span>
+        </div>
+      </div>
+      <div class="row-title">${esc(t.question)}</div>
+      <div class="row-actions">
+        ${(t.options || []).map((opt) => `<button type="button" class="choice-btn" data-answer-task="${esc(t.id)}" data-val="${esc(opt)}">${esc(opt)}</button>`).join("")}
+      </div>
+    </article>`);
+  }
+
+  // 2. Active Threads & Background Workers
+  const runningThreads = store.board.threads.filter((t) => t.runStatus === "running");
+  const meaningfulWorkers = [];
+  const seenWorkerPr = new Set();
+  for (const w of store.world.workers) {
+    if (!w.summary && w.status !== "running" && w.status !== "awaiting_human") continue;
+    const dedupeKey = w.prUrl ? `${w.prUrl}:${w.status}` : w.sessionId;
+    if (seenWorkerPr.has(dedupeKey)) continue;
+    seenWorkerPr.add(dedupeKey);
+    meaningfulWorkers.push(w);
+    if (meaningfulWorkers.length >= 4) break;
+  }
+  const activeCount =
+    runningThreads.length +
+    store.world.workers.filter((w) => w.status === "running" || w.status === "awaiting_human").length;
+
+  const workerRows = [
+    ...runningThreads.map((t) => `<article class="row-item">
+      <div class="row-head">
+        <div class="row-meta">
+          <span class="status-dot running"></span>
+          <span class="row-author">${esc(t.title)}</span>
+          <span class="wb-badge" data-tone="success">本地线程思考中</span>
+        </div>
+        <button type="button" class="subtle-btn" data-open-thread="${esc(t.id)}">${ICO.thread}<span>查看</span></button>
+      </div>
+    </article>`),
+    ...meaningfulWorkers.map((w) => {
+      const dotCls =
+        w.status === "running"
+          ? "running"
+          : w.status === "awaiting_human"
+            ? "attention"
+            : w.status === "failed"
+              ? "danger"
+              : "";
+      const stLabel =
+        w.status === "running"
+          ? "后台推进中"
+          : w.status === "awaiting_human"
+            ? "待人工确认"
+            : w.status === "failed"
+              ? "执行失败"
+              : "近期完成";
+      const stTone =
+        w.status === "running"
+          ? "success"
+          : w.status === "awaiting_human"
+            ? "attention"
+            : w.status === "failed"
+              ? "danger"
+              : "neutral";
+      const sc = store.world.scopes.find((s) => s.scopeKey === w.scopeKey);
+      const scopeLabel = sc ? scopeDisplayName(sc) : w.branch || w.sessionId.slice(-12);
+      const firstLine = (w.summary || w.promptPreview || "")
+        .split(/\r?\n/)[0]
+        .replace(/https?:\/\/\S+/g, "")
+        .replace(/[`*_#]+/g, "")
+        .replace(/[（(]\s*[)）]/g, "")
+        .replace(/[：:]\s*$/, "")
+        .trim()
+        .slice(0, 120);
+      return `<article class="row-item">
+        <div class="row-head">
+          <div class="row-meta">
+            <span class="inline-meta"><span class="status-dot ${dotCls}"></span><span class="row-author">${esc(scopeLabel)}</span></span>
+            <span class="wb-badge" data-tone="${stTone}">${stLabel}</span>
+            ${w.branch ? `<span class="row-seq">${esc(w.branch)}</span>` : ""}
+            <span class="wb-muted">${esc(fmtTime(w.updatedAt))}</span>
+          </div>
+          ${w.prUrl ? `<a class="link-btn" href="${esc(w.prUrl)}" target="_blank" rel="noreferrer">查看 PR ↗</a>` : ""}
+        </div>
+        ${firstLine ? `<div class="wb-muted" style="font-size:0.82rem">${esc(firstLine)}</div>` : ""}
+      </article>`;
+    }),
+  ];
+
+  // 3. Recent Deliverables (thread artifacts + worker PRs)
+  const deliverables = [];
+  for (const t of store.board.threads) {
+    if (t.artifact) {
+      deliverables.push({
+        kind: "artifact",
+        title: t.artifact.title,
+        sub: `${t.title} · ${fmtTime(t.updatedAt)}`,
+        badge: t.artifact.kind.toUpperCase(),
+        threadId: t.id,
+      });
+    }
+    for (const r of t.replies) {
+      if (r.artifact) {
+        deliverables.push({
+          kind: "artifact",
+          title: r.artifact.title,
+          sub: `${r.author} · ${fmtTime(r.at)}`,
+          badge: r.artifact.kind.toUpperCase(),
+          threadId: t.id,
+          replyId: r.id,
+        });
+      }
+    }
+  }
+  const seenPrLinks = new Set();
+  for (const w of store.world.workers) {
+    if (w.prUrl && !seenPrLinks.has(w.prUrl)) {
+      seenPrLinks.add(w.prUrl);
+      const prTail = w.prUrl.replace(/^https?:\/\/github\.com\//i, "");
+      deliverables.push({
+        kind: "pr",
+        title: prTail,
+        sub: `${w.branch ? `分支 ${w.branch} · ` : ""}${fmtTime(w.updatedAt)}`,
+        badge: "PR",
+        url: w.prUrl,
+      });
+    }
+  }
 
   const onlineBots = store.world.bots.filter((b) => b.state === "connected");
   const offlineCount = store.world.bots.length - onlineBots.length;
@@ -376,92 +545,85 @@ function renderHomeView() {
           : "")
       : `<span class="wb-muted">暂未检测到已连接的外部平台，你仍可使用本地协作频道与 AI 对话。</span>`;
 
-  const recentThreads = store.board.threads.slice(0, 4);
-
   $("stream-body").innerHTML = `
-    <section class="hero">
-      <h2>用 3 种最顺手的方式开始协作</h2>
-      <p>不需要折腾配置——你本机已经接入的群聊、审批和 AI 能力都已经就位，直接点下面任意一张卡片试试。</p>
+    <div class="ov-metrics">
+      <span class="ov-metric"><strong>${tasksCount}</strong><span>需要拍板</span></span>
+      <span class="ov-metric"><strong>${activeCount}</strong><span>后台推进中</span></span>
+      <span class="ov-metric"><strong>${deliverables.length}</strong><span>近期交付物</span></span>
+      <span class="ov-metric"><strong>${onlineBots.length}</strong><span>在线外部平台</span></span>
+    </div>
+
+    <div class="quick-strip">
+      ${
+        firstScope
+          ? `<button type="button" class="wb-primary" data-quick-summary="${esc(firstScope.scopeKey)}">私密总结「${esc(scopeDisplayName(firstScope))}」</button>`
+          : ""
+      }
+      <button type="button" class="choice-btn" data-open-channel="${esc(generalCh?.id || "ch_general")}">进入 #${esc(generalCh?.name || "general")}</button>
+      <button type="button" class="choice-btn" id="btn-go-tasks">全部待办 (${tasksCount})</button>
+      <button type="button" class="choice-btn" id="btn-add-task">新建待办</button>
+    </div>
+
+    <section class="ov-section">
+      <div class="ov-section-head">
+        <h3>需要你拍板（Needs You）</h3>
+        ${tasksCount > needsRows.length ? `<button type="button" class="link-btn" id="btn-go-tasks">查看全部 ${tasksCount} 项 →</button>` : ""}
+      </div>
+      ${
+        needsRows.length > 0
+          ? `<div class="row-list">${needsRows.join("")}</div>`
+          : `<div class="ov-calm-line">目前没有阻塞你的事项，后台任务正安静推进。</div>`
+      }
     </section>
 
-    <div class="action-grid">
-      <div class="action-card">
-        <div>
-          <div class="action-card-head">${ICO.spark}<span>1. 无打扰总结群聊</span></div>
-          <p>${
-            firstScope
-              ? `直接对「${esc(scopeDisplayName(firstScope))}」做一次私密摘要，结果只显示在右侧栏，不会往群里发消息。`
-              : "任选一个已接入的外部群聊，生成带原消息跳转定位的私密摘要，绝不刷屏。"
-          }</p>
-        </div>
-        <div class="action-card-foot">
-          ${
-            firstScope
-              ? `<button type="button" class="wb-primary" data-quick-summary="${esc(firstScope.scopeKey)}">试一次私密摘要</button>`
-              : `<button type="button" disabled>暂无群聊</button>`
-          }
-        </div>
+    <section class="ov-section">
+      <div class="ov-section-head">
+        <h3>后台线程与 Worker 动态</h3>
+        <span class="wb-muted" style="font-size:0.78rem">普通过程噪音已静默隔离，仅展示关键状态</span>
       </div>
-
-      <div class="action-card">
-        <div>
-          <div class="action-card-head">${ICO.thread}<span>2. 本地线程与文档并排看</span></div>
-          <p>在本地频道发帖或从群聊拉来一条长话题，和 AI 在独立线程深聊，Markdown 与 HTML 网页产物可直接在右侧并排预览。</p>
-        </div>
-        <div class="action-card-foot">
-          <button type="button" data-open-channel="${esc(generalCh?.id || "ch_general")}">进入 #${esc(generalCh?.name || "general")}</button>
-        </div>
-      </div>
-
-      <div class="action-card">
-        <div>
-          <div class="action-card-head">${ICO.check}<span>3. 集中处理待拍板事项</span></div>
-          <p>各平台的审批请求、跨群提问和本地决策任务都会自动汇集在这里，行内直接填写或点选即可完成批复。</p>
-        </div>
-        <div class="action-card-foot">
-          <button type="button" id="btn-go-tasks">打开收件箱${tasksCount > 0 ? ` (${tasksCount})` : ""}</button>
-        </div>
-      </div>
-    </div>
-
-    <h3 class="sub-heading">已连通的外部平台</h3>
-    <div class="platform-strip">${botsHtml}</div>
-
-    <h3 class="sub-heading">最近的本地讨论</h3>
-    <div class="row-list">
       ${
-        recentThreads.length === 0
-          ? `<div class="empty-state"><strong>还没有本地讨论</strong><p>去左侧进入 #general 发第一条消息吧。</p></div>`
-          : recentThreads
-              .map((t) => {
-                const ch = store.board.channels.find((c) => c.id === t.channelId);
-                const av = renderAvatar({
-                  label: t.author,
-                  size: 26,
-                  isBot: t.role === "agent",
-                  platform: t.sourceRef?.platform,
-                });
-                return `<article class="row-item">
-                  <div class="msg-row">
-                    ${av}
-                    <div class="msg-main">
-                      <div class="row-head">
-                        <div class="row-meta">
-                          <span class="wb-badge" data-tone="neutral"># ${esc(ch?.name || "general")}</span>
-                          <span class="row-author">${esc(t.author)}</span>
-                          <span class="wb-muted">${esc(fmtTime(t.updatedAt))}</span>
-                        </div>
-                        <button type="button" class="subtle-btn hover-action" data-open-thread="${esc(t.id)}">${ICO.thread}<span>打开 (${t.replies.length})</span></button>
-                      </div>
-                      <div class="row-title">${esc(t.title)}</div>
-                      <div class="wb-muted" style="font-size:0.84rem">${esc(t.body.slice(0, 140))}${t.body.length > 140 ? "…" : ""}</div>
-                    </div>
-                  </div>
-                </article>`;
-              })
-              .join("")
+        workerRows.length > 0
+          ? `<div class="row-list">${workerRows.join("")}</div>`
+          : `<div class="ov-calm-line">暂无运行中的后台线程或 Worktree Worker。</div>`
       }
-    </div>
+    </section>
+
+    <section class="ov-section">
+      <div class="ov-section-head">
+        <h3>近期交付物（Deliverables）</h3>
+      </div>
+      ${
+        deliverables.length > 0
+          ? `<div class="deliverable-grid">${deliverables
+              .slice(0, 6)
+              .map((d) =>
+                d.kind === "artifact"
+                  ? `<div class="deliverable-item">
+                      <div>
+                        <div class="deliverable-title">${ICO.doc}<span>${esc(d.title)}</span><span class="wb-badge" data-tone="neutral">${esc(d.badge)}</span></div>
+                        <div class="deliverable-meta">${esc(d.sub)}</div>
+                      </div>
+                      <div><button type="button" class="choice-btn" ${d.replyId ? `data-preview-reply-from="${esc(d.threadId)}:${esc(d.replyId)}"` : `data-preview-thread="${esc(d.threadId)}"`}>右侧预览</button></div>
+                    </div>`
+                  : `<div class="deliverable-item">
+                      <div>
+                        <div class="deliverable-title">${platformIconSvg("github", 14)}<span>${esc(d.title)}</span><span class="wb-badge" data-tone="neutral">PR</span></div>
+                        <div class="deliverable-meta">${esc(d.sub)}</div>
+                      </div>
+                      <div><a class="link-btn" href="${esc(d.url)}" target="_blank" rel="noreferrer">打开 GitHub PR ↗</a></div>
+                    </div>`,
+              )
+              .join("")}</div>`
+          : `<div class="ov-calm-line">产出 Markdown 报告、HTML 预览或 GitHub PR 后会自动归集到这里。</div>`
+      }
+    </section>
+
+    <section class="ov-section">
+      <div class="ov-section-head">
+        <h3>已连通的外部平台</h3>
+      </div>
+      <div class="platform-strip">${botsHtml}</div>
+    </section>
   `;
 }
 
@@ -1279,6 +1441,18 @@ function bindEvents() {
       if (th?.artifact) {
         store.detail.tab = "preview";
         store.detail.artifact = th.artifact;
+        renderDetailPane();
+      }
+      return;
+    }
+
+    const prevRepFrom = target.closest("[data-preview-reply-from]");
+    if (prevRepFrom) {
+      const [tid, rid] = String(prevRepFrom.dataset.previewReplyFrom || "").split(":");
+      const th = store.board.threads.find((t) => t.id === tid);
+      const rep = th?.replies.find((r) => r.id === rid);
+      if (rep?.artifact) {
+        store.detail = { open: true, tab: "preview", threadId: th.id, artifact: rep.artifact, summaryId: store.detail.summaryId };
         renderDetailPane();
       }
       return;
