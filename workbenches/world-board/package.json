@@ -1,0 +1,44 @@
+{
+  "name": "world-board-workbench",
+  "version": "1.0.0",
+  "type": "module",
+  "penguin": {
+    "version": "2026.12.29.1",
+    "appCenter": {
+      "show": true,
+      "title": "World Board",
+      "titleZh": "协作看板",
+      "icon": "ui/icon.svg",
+      "tab": "main"
+    },
+    "modules": [
+      {
+        "name": "Workbench",
+        "requires": {
+          "host": {
+            "iface": "@prismshadow/penguin-server#WorkbenchHost",
+            "from": "Host"
+          }
+        },
+        "provides": {
+          "main": "@prismshadow/penguin-server#WorkbenchMain"
+        },
+        "contributes": {
+          "WebModule.sessionTabs": [
+            {
+              "id": "world-board.main",
+              "key": "main",
+              "title": "World Board",
+              "titleZh": "协作看板",
+              "renderer": {
+                "iframe": {
+                  "src": "ui/index.html"
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>协作看板 · World Board</title>
+    <link rel="stylesheet" href="/workbench-ui.css" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <div class="board-shell" id="shell">
+      <!-- Left Navigation Rail -->
+      <aside class="rail" aria-label="频道与多平台导航">
+        <header class="rail-head">
+          <div class="rail-brand">
+            <span class="brand-title">协作看板</span>
+            <span class="pill-live" id="world-online-pill">连接中</span>
+          </div>
+          <button type="button" class="icon-btn" id="btn-refresh-all" title="刷新所有频道与 5 平台状态">↻</button>
+        </header>
+
+        <nav class="rail-nav">
+          <button type="button" class="nav-row" data-view="tasks" id="nav-tasks">
+            <span class="nav-label">决策收件箱</span>
+            <span class="count-pill" id="badge-tasks" hidden>0</span>
+          </button>
+          <button type="button" class="nav-row" data-view="saved" id="nav-saved">
+            <span class="nav-label">收藏线程</span>
+            <span class="count-pill neutral" id="badge-saved" hidden>0</span>
+          </button>
+
+          <div class="rail-section-head">
+            <span>原生协作频道</span>
+            <button type="button" class="text-btn" id="btn-new-channel">+ 新建</button>
+          </div>
+          <div id="channel-list" class="nav-group"></div>
+
+          <div class="rail-section-head">
+            <span>World 5 平台桥接</span>
+            <span class="muted-xs" id="scope-count">0</span>
+          </div>
+          <div class="platform-tabs" id="platform-filter">
+            <button type="button" class="pf-chip active" data-pf="all">全部</button>
+            <button type="button" class="pf-chip" data-pf="qq">QQ</button>
+            <button type="button" class="pf-chip" data-pf="feishu">飞书</button>
+            <button type="button" class="pf-chip" data-pf="github">GH</button>
+            <button type="button" class="pf-chip" data-pf="discord">DC</button>
+            <button type="button" class="pf-chip" data-pf="telegram">TG</button>
+          </div>
+          <div id="scope-list" class="nav-group"></div>
+        </nav>
+      </aside>
+
+      <!-- Center Main Stream -->
+      <main class="main-pane">
+        <header class="main-head">
+          <div class="main-head-left">
+            <h1 id="view-title">加载中…</h1>
+            <p id="view-sub" class="main-sub"></p>
+          </div>
+          <div class="main-head-actions" id="view-actions"></div>
+        </header>
+
+        <div id="banner-error" class="banner-error" role="alert" hidden></div>
+        <div id="summary-strip" class="summary-strip" hidden></div>
+        <section id="stream-body" class="stream-body"></section>
+        <footer id="composer-slot" class="composer-slot" hidden></footer>
+      </main>
+
+      <!-- Right Side-by-Side Context Drawer (Thread / File Preview / Summary) -->
+      <aside class="detail-pane" id="detail-pane" hidden>
+        <header class="detail-head">
+          <div class="detail-tabs" id="detail-tabs">
+            <button type="button" class="detail-tab active" data-tab="thread" id="dtab-thread">线程</button>
+            <button type="button" class="detail-tab" data-tab="preview" id="dtab-preview">产物预览</button>
+            <button type="button" class="detail-tab" data-tab="summary" id="dtab-summary">摘要</button>
+          </div>
+          <button type="button" class="icon-btn" id="btn-close-detail" title="关闭侧栏">×</button>
+        </header>
+        <div id="detail-body" class="detail-body"></div>
+        <footer id="detail-footer" class="detail-footer" hidden></footer>
+      </aside>
+    </div>
+
+    <!-- Lightweight New Channel Modal -->
+    <dialog id="modal-channel" class="wb-modal">
+      <form id="form-channel" class="modal-form">
+        <h2>新建协作频道</h2>
+        <label>
+          <span>频道名称</span>
+          <input name="name" placeholder="例如：design-review 或 x-bili" maxlength="40" required />
+        </label>
+        <label>
+          <span>用途说明（可选）</span>
+          <input name="description" placeholder="一句话说明该频道协作主题" maxlength="160" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="cancel-channel">取消</button>
+          <button type="submit" class="wb-primary">创建频道</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Lightweight New Native Task Modal -->
+    <dialog id="modal-task" class="wb-modal">
+      <form id="form-task" class="modal-form">
+        <h2>添加待决策任务</h2>
+        <label>
+          <span>需要拍板的问题</span>
+          <textarea name="question" rows="3" placeholder="例如：是否将新版本发布到生产群？" required></textarea>
+        </label>
+        <label>
+          <span>快捷选项（可选，用逗号分隔）</span>
+          <input name="options" placeholder="例如：批准发布, 暂缓并补充测试" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="cancel-task">取消</button>
+          <button type="submit" class="wb-primary">加入收件箱</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
